@@ -145,7 +145,7 @@
       <h1>HDMI A/V Bridge</h1>
       <span class="badge" id="statusBadge">Ready</span>
     </div>
-    <p class="sub">Routes raw mic audio (and optional camera) directly to HDMI output.</p>
+    <p class="sub">Routes raw mic audio, clean fullscreen camera, or both to HDMI.</p>
 
     <div class="controls">
       <div>
@@ -153,7 +153,7 @@
         <select id="micSelect"></select>
       </div>
       <div>
-        <label for="camSelect">Camera Input (Optional)</label>
+        <label for="camSelect">Camera Input</label>
         <select id="camSelect"></select>
       </div>
     </div>
@@ -172,7 +172,7 @@
       <button id="fsBtn" class="secondary" disabled>Fullscreen Video</button>
     </div>
 
-    <label>Live Mic Output Level</label>
+    <label id="meterLabel">Live Mic Output Level</label>
     <div class="meter-wrap"><div id="meter"></div></div>
 
     <div class="video-box">
@@ -180,7 +180,7 @@
     </div>
 
     <div class="warning">
-      <strong>Feedback Tip:</strong> Connect HDMI and verify ChromeOS Audio Output is set to <em>HDMI / DisplayPort</em> before starting so internal speakers stay muted.
+      <strong>Feedback Tip:</strong> When routing mic audio, connect HDMI and set ChromeOS Audio Output to <em>HDMI / DisplayPort</em> first so internal speakers stay muted.
     </div>
   </div>
 
@@ -198,6 +198,7 @@
     const fsBtn = document.getElementById('fsBtn');
     const preview = document.getElementById('preview');
     const meter = document.getElementById('meter');
+    const meterLabel = document.getElementById('meterLabel');
     const statusBadge = document.getElementById('statusBadge');
 
     const MAX_WAKE_MS = 60 * 60 * 1000;
@@ -291,34 +292,51 @@
       }
 
       const devices = await navigator.mediaDevices.enumerateDevices();
-      micSelect.innerHTML = '';
+      micSelect.innerHTML = '<option value="none">Video Only (No Audio)</option>';
       camSelect.innerHTML = '<option value="none">Audio Only (No Video)</option>';
+
+      let micCount = 0;
+      let camCount = 0;
 
       devices.forEach(d => {
         const opt = document.createElement('option');
         opt.value = d.deviceId;
         if (d.kind === 'audioinput') {
-          opt.text = d.label || `Mic ${micSelect.length + 1}`;
+          micCount++;
+          opt.text = d.label || `Mic ${micCount}`;
           micSelect.appendChild(opt);
         } else if (d.kind === 'videoinput') {
-          opt.text = d.label || `Camera ${camSelect.length}`;
+          camCount++;
+          opt.text = d.label || `Camera ${camCount}`;
           camSelect.appendChild(opt);
         }
       });
+
+      // Default to first available mic if one exists
+      if (micCount > 0) {
+        micSelect.selectedIndex = 1;
+      }
     }
 
     async function startLoopback() {
+      const useAudio = micSelect.value !== 'none';
+      const useVideo = camSelect.value !== 'none';
+
+      if (!useAudio && !useVideo) {
+        alert('Select at least a Microphone or a Camera before starting.');
+        return;
+      }
+
       stopLoopback();
 
-      const useVideo = camSelect.value !== 'none';
       const constraints = {
-        audio: {
+        audio: useAudio ? {
           deviceId: micSelect.value ? { exact: micSelect.value } : undefined,
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
           latency: 0
-        },
+        } : false,
         video: useVideo ? {
           deviceId: camSelect.value ? { exact: camSelect.value } : undefined,
           width: { ideal: 1280 },
@@ -332,29 +350,35 @@
         preview.srcObject = stream;
       }
 
-      audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-      const source = audioCtx.createMediaStreamSource(stream);
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
+      if (useAudio) {
+        meterLabel.textContent = 'Live Mic Output Level';
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
 
-      source.connect(analyser);
-      analyser.connect(audioCtx.destination);
+        source.connect(analyser);
+        analyser.connect(audioCtx.destination);
 
-      const dataArray = new Uint8Array(analyser.frequencyBinCount);
-      function updateMeter() {
-        analyser.getByteFrequencyData(dataArray);
-        const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
-        meter.style.width = Math.min(100, (avg / 128) * 100) + '%';
-        animId = requestAnimationFrame(updateMeter);
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        function updateMeter() {
+          analyser.getByteFrequencyData(dataArray);
+          const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+          meter.style.width = Math.min(100, (avg / 128) * 100) + '%';
+          animId = requestAnimationFrame(updateMeter);
+        }
+        updateMeter();
+      } else {
+        meterLabel.textContent = 'Live Mic Output Level (Audio Muted / Video Only)';
+        meter.style.width = '0%';
       }
-      updateMeter();
 
       if (wakeToggle.checked) {
         wakeExpiresAt = Date.now() + MAX_WAKE_MS;
         await acquireWakeLock();
       }
 
-      statusBadge.textContent = 'Live';
+      statusBadge.textContent = useAudio && useVideo ? 'Live (A/V)' : useAudio ? 'Live (Audio)' : 'Live (Video)';
       statusBadge.style.color = '#22c55e';
       startBtn.disabled = true;
       stopBtn.disabled = false;
@@ -368,6 +392,7 @@
       if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
       preview.srcObject = null;
       meter.style.width = '0%';
+      meterLabel.textContent = 'Live Mic Output Level';
       statusBadge.textContent = 'Ready';
       statusBadge.style.color = '#38bdf8';
       startBtn.disabled = false;
