@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <title>HDMI A/V Bridge</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f172a'/><circle cx='50' cy='50' r='28' fill='none' stroke='%2338bdf8' stroke-width='8'/><circle cx='50' cy='50' r='10' fill='%23ef4444'/></svg>" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='112' fill='%230f172a'/><path d='M68 206H444V252L424 270L396 306H116L88 270L68 252Z' fill='%231e293b' stroke='%2338bdf8' stroke-width='18' stroke-linejoin='round'/><path d='M92 224H420V246L404 260L382 288H130L108 260L92 246Z' fill='%23090d16'/><rect x='128' y='248' width='256' height='12' rx='3' fill='%2338bdf8'/><path d='M146 248H366' stroke='%23fbbf24' stroke-width='5' stroke-dasharray='8 8'/><circle cx='412' cy='108' r='24' fill='%23ef4444'/></svg>" />
   <style>
     :root {
       --bg: #0f172a;
@@ -200,7 +200,7 @@
     const meter = document.getElementById('meter');
     const statusBadge = document.getElementById('statusBadge');
 
-    const MAX_WAKE_MS = 60 * 60 * 1000; // 1 hour hard limit
+    const MAX_WAKE_MS = 60 * 60 * 1000;
     let stream = null;
     let audioCtx = null;
     let animId = null;
@@ -215,7 +215,6 @@
       }
       if (!wakeToggle.checked || !stream) return;
 
-      // Start fresh 1-hour timer if not already running
       if (!wakeExpiresAt) {
         wakeExpiresAt = Date.now() + MAX_WAKE_MS;
       }
@@ -264,7 +263,6 @@
       wakeTimerText.textContent = expired ? 'Expired (1h limit)' : 'Off';
     }
 
-    // Re-acquire lock if user switches tabs and returns before the 1-hour expiration
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && stream && wakeToggle.checked && wakeExpiresAt) {
         acquireWakeLock();
