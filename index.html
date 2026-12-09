@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>HDMI A/V Bridge</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230f172a'/><circle cx='50' cy='50' r='28' fill='none' stroke='%2338bdf8' stroke-width='8'/><circle cx='50' cy='50' r='10' fill='%23ef4444'/></svg>" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+      --accent: #38bdf8;
+      --danger: #ef4444;
+      --success: #22c55e;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .card {
+      background: var(--panel);
+      padding: 24px;
+      border-radius: 12px;
+      width: 100%;
+      max-width: 640px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    }
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    h1 { margin: 0; font-size: 1.3rem; }
+    .badge {
+      font-size: 0.75rem;
+      background: #0f172a;
+      color: var(--accent);
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+    }
+    p.sub { margin: 0 0 20px; font-size: 0.9rem; color: #94a3b8; }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    label { font-size: 0.8rem; color: #cbd5e1; display: block; margin-bottom: 4px; }
+    select, button {
+      width: 100%;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .wakelock-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #0f172a;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      margin-bottom: 16px;
+      font-size: 0.88rem;
+    }
+    .wakelock-row label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .wakelock-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    #wakeTimerText {
+      font-size: 0.8rem;
+      color: #94a3b8;
+      font-variant-numeric: tabular-nums;
+    }
+    .btn-row { display: flex; gap: 10px; margin-bottom: 16px; }
+    button.primary { background: var(--accent); color: #0f172a; font-weight: 700; border: none; cursor: pointer; }
+    button.stop { background: var(--danger); color: white; font-weight: 700; border: none; cursor: pointer; }
+    button.secondary { background: #334155; cursor: pointer; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .meter-wrap {
+      background: #0f172a;
+      height: 14px;
+      border-radius: 7px;
+      overflow: hidden;
+      margin-bottom: 16px;
+      border: 1px solid #334155;
+    }
+    #meter {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--success), #eab308, var(--danger));
+      transition: width 0.05s linear;
+    }
+    .video-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    video { width: 100%; height: 100%; object-fit: cover; }
+    .warning {
+      margin-top: 14px;
+      font-size: 0.82rem;
+      color: #fbbf24;
+      background: rgba(251, 191, 36, 0.1);
+      padding: 10px;
+      border-radius: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header-row">
+      <h1>HDMI A/V Bridge</h1>
+      <span class="badge" id="statusBadge">Ready</span>
+    </div>
+    <p class="sub">Routes raw mic audio (and optional camera) directly to HDMI output.</p>
+
+    <div class="controls">
+      <div>
+        <label for="micSelect">Microphone Input</label>
+        <select id="micSelect"></select>
+      </div>
+      <div>
+        <label for="camSelect">Camera Input (Optional)</label>
+        <select id="camSelect"></select>
+      </div>
+    </div>
+
+    <div class="wakelock-row">
+      <label for="wakeToggle">
+        <input type="checkbox" id="wakeToggle" checked />
+        Keep Screen Awake (1-Hour Safety Limit)
+      </label>
+      <span id="wakeTimerText">Off</span>
+    </div>
+
+    <div class="btn-row">
+      <button id="startBtn" class="primary">Start Bridge</button>
+      <button id="stopBtn" class="stop" disabled>Stop</button>
+      <button id="fsBtn" class="secondary" disabled>Fullscreen Video</button>
+    </div>
+
+    <label>Live Mic Output Level</label>
+    <div class="meter-wrap"><div id="meter"></div></div>
+
+    <div class="video-box">
+      <video id="preview" autoplay playsinline muted></video>
+    </div>
+
+    <div class="warning">
+      <strong>Feedback Tip:</strong> Connect HDMI and verify ChromeOS Audio Output is set to <em>HDMI / DisplayPort</em> before starting so internal speakers stay muted.
+    </div>
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(console.error);
+    }
+
+    const micSelect = document.getElementById('micSelect');
+    const camSelect = document.getElementById('camSelect');
+    const wakeToggle = document.getElementById('wakeToggle');
+    const wakeTimerText = document.getElementById('wakeTimerText');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const fsBtn = document.getElementById('fsBtn');
+    const preview = document.getElementById('preview');
+    const meter = document.getElementById('meter');
+    const statusBadge = document.getElementById('statusBadge');
+
+    const MAX_WAKE_MS = 60 * 60 * 1000; // 1 hour hard limit
+    let stream = null;
+    let audioCtx = null;
+    let animId = null;
+    let wakeLock = null;
+    let wakeExpiresAt = null;
+    let wakeInterval = null;
+
+    async function acquireWakeLock() {
+      if (!('wakeLock' in navigator)) {
+        wakeTimerText.textContent = 'Unsupported';
+        return;
+      }
+      if (!wakeToggle.checked || !stream) return;
+
+      // Start fresh 1-hour timer if not already running
+      if (!wakeExpiresAt) {
+        wakeExpiresAt = Date.now() + MAX_WAKE_MS;
+      }
+
+      if (Date.now() >= wakeExpiresAt) {
+        releaseWakeLock(true);
+        return;
+      }
+
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => {
+          wakeLock = null;
+        });
+
+        if (!wakeInterval) {
+          wakeInterval = setInterval(() => {
+            const remaining = wakeExpiresAt - Date.now();
+            if (remaining <= 0) {
+              releaseWakeLock(true);
+            } else {
+              const mins = Math.floor(remaining / 60000);
+              const secs = Math.floor((remaining % 60000) / 1000);
+              wakeTimerText.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')} left`;
+              wakeTimerText.style.color = '#22c55e';
+            }
+          }, 1000);
+        }
+      } catch (err) {
+        console.warn('Wake Lock error:', err);
+        wakeTimerText.textContent = 'Blocked';
+      }
+    }
+
+    function releaseWakeLock(expired = false) {
+      if (wakeInterval) {
+        clearInterval(wakeInterval);
+        wakeInterval = null;
+      }
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+        wakeLock = null;
+      }
+      wakeExpiresAt = null;
+      wakeTimerText.style.color = '#94a3b8';
+      wakeTimerText.textContent = expired ? 'Expired (1h limit)' : 'Off';
+    }
+
+    // Re-acquire lock if user switches tabs and returns before the 1-hour expiration
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && stream && wakeToggle.checked && wakeExpiresAt) {
+        acquireWakeLock();
+      }
+    });
+
+    wakeToggle.addEventListener('change', () => {
+      if (!stream) {
+        wakeTimerText.textContent = wakeToggle.checked ? 'Armed (1h)' : 'Off';
+        return;
+      }
+      if (wakeToggle.checked) {
+        wakeExpiresAt = Date.now() + MAX_WAKE_MS;
+        acquireWakeLock();
+      } else {
+        releaseWakeLock(false);
+      }
+    });
+
+    async function loadDevices() {
+      try {
+        const temp = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        temp.getTracks().forEach(t => t.stop());
+      } catch (e) {
+        console.warn('Awaiting media permissions:', e);
+      }
+
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      micSelect.innerHTML = '';
+      camSelect.innerHTML = '<option value="none">Audio Only (No Video)</option>';
+
+      devices.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.deviceId;
+        if (d.kind === 'audioinput') {
+          opt.text = d.label || `Mic ${micSelect.length + 1}`;
+          micSelect.appendChild(opt);
+        } else if (d.kind === 'videoinput') {
+          opt.text = d.label || `Camera ${camSelect.length}`;
+          camSelect.appendChild(opt);
+        }
+      });
+    }
+
+    async function startLoopback() {
+      stopLoopback();
+
+      const useVideo = camSelect.value !== 'none';
+      const constraints = {
+        audio: {
+          deviceId: micSelect.value ? { exact: micSelect.value } : undefined,
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          latency: 0
+        },
+        video: useVideo ? {
+          deviceId: camSelect.value ? { exact: camSelect.value } : undefined,
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        } : false
+      };
+
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+
+      if (useVideo) {
+        preview.srcObject = stream;
+      }
+
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+
+      source.connect(analyser);
+      analyser.connect(audioCtx.destination);
+
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      function updateMeter() {
+        analyser.getByteFrequencyData(dataArray);
+        const avg = dataArray.reduce((a, b) => a + b, 0) / dataArray.length;
+        meter.style.width = Math.min(100, (avg / 128) * 100) + '%';
+        animId = requestAnimationFrame(updateMeter);
+      }
+      updateMeter();
+
+      if (wakeToggle.checked) {
+        wakeExpiresAt = Date.now() + MAX_WAKE_MS;
+        await acquireWakeLock();
+      }
+
+      statusBadge.textContent = 'Live';
+      statusBadge.style.color = '#22c55e';
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+      fsBtn.disabled = !useVideo;
+    }
+
+    function stopLoopback() {
+      releaseWakeLock(false);
+      if (animId) cancelAnimationFrame(animId);
+      if (audioCtx) { audioCtx.close(); audioCtx = null; }
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      preview.srcObject = null;
+      meter.style.width = '0%';
+      statusBadge.textContent = 'Ready';
+      statusBadge.style.color = '#38bdf8';
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      fsBtn.disabled = true;
+    }
+
+    startBtn.addEventListener('click', startLoopback);
+    stopBtn.addEventListener('click', stopLoopback);
+    fsBtn.addEventListener('click', () => {
+      if (preview.requestFullscreen) preview.requestFullscreen();
+    });
+
+    wakeTimerText.textContent = wakeToggle.checked ? 'Armed (1h)' : 'Off';
+    loadDevices();
+  </script>
+</body>
+</html>
